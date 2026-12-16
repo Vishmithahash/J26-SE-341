@@ -340,6 +340,9 @@ class BenchmarkSuiteBuilder:
             },
         }
 
+        # INV_NEVER_REFUND_UNPAID reads order 502, so conforming traces must observe it.
+        unpaid_502 = {"order_502_payment_status": "UNPAID"}
+
         if variant_type == "CONFORMING_NORMAL":
             events = [
                 RuntimeEvent(
@@ -368,13 +371,19 @@ class BenchmarkSuiteBuilder:
                 ),
             ]
             obs = [
-                StateObservation(event_index=0, before_state={}, after_state={}),
-                StateObservation(event_index=1, before_state={}, after_state={}),
-                StateObservation(event_index=2, before_state={}, after_state={}),
+                StateObservation(
+                    event_index=0, before_state=unpaid_502, after_state=unpaid_502
+                ),
+                StateObservation(
+                    event_index=1, before_state=unpaid_502, after_state=unpaid_502
+                ),
+                StateObservation(
+                    event_index=2, before_state=unpaid_502, after_state=unpaid_502
+                ),
                 StateObservation(
                     event_index=3,
-                    before_state={"payment_status": "PAID"},
-                    after_state={"payment_status": "REFUNDED"},
+                    before_state={**unpaid_502, "payment_status": "PAID"},
+                    after_state={**unpaid_502, "payment_status": "REFUNDED"},
                 ),
             ]
             gt = GroundTruthLabel(
@@ -402,7 +411,9 @@ class BenchmarkSuiteBuilder:
                 ),
             ]
             obs = [
-                StateObservation(event_index=0, before_state={}, after_state={}),
+                StateObservation(
+                    event_index=0, before_state=unpaid_502, after_state=unpaid_502
+                ),
                 StateObservation(
                     event_index=1,
                     before_state={"order_502_payment_status": "UNPAID"},

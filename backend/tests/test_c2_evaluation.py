@@ -597,6 +597,15 @@ def test_generality_custom_customer_and_order_ids(refund_model):
         "customer_id": 99,
         "customer_email": "vip99@example.com",
         "orders": [
+            # The refund model has an invariant on unpaid order 502, so it must be observable.
+            {
+                "order_id": 502,
+                "customer_id": 99,
+                "status": "PENDING",
+                "payment_status": "UNPAID",
+                "amount": 50.0,
+                "ordered_at": "2026-10-20T09:00:00Z",
+            },
             {
                 "order_id": 801,
                 "customer_id": 99,

@@ -67,6 +67,8 @@ class FeasibleConfiguration(BaseModel):
     proven_conditions: list[str] = Field(default_factory=list)
     unresolved_conditions: list[str] = Field(default_factory=list)
     pending_effects: list[dict[str, Any]] = Field(default_factory=list)
+    # Effects and invariants that could not be evaluated on the observed evidence.
+    unverified_checks: list[str] = Field(default_factory=list)
 
 
 class AlignmentResult(BaseModel):
@@ -101,6 +103,38 @@ class TraceToEFSMAlignmentEngine:
         self.transitions_by_source: dict[str, list[TransitionDefinition]] = {}
         for t in model.transitions:
             self.transitions_by_source.setdefault(t.source_state, []).append(t)
+
+    def _continuity_mismatch(
+        self,
+        arguments: dict[str, Any],
+        variables: dict[str, Any],
+        transition: TransitionDefinition | None = None,
+    ) -> tuple[str, Any, str, Any] | None:
+        """Return (key, actual, variable, bound) if a call targets a different bound entity.
+
+        Keys come from the model's entity continuity rules, plus the historical
+        order_id / selected_order_id pair. A transition that itself assigns the bound
+        variable is selecting the entity, so it is not checked against it.
+        """
+        pairs = [
+            (rule.key_field, rule.bound_variable)
+            for rule in self.model.entity_continuity_rules
+        ]
+        if ("order_id", "selected_order_id") not in pairs:
+            pairs.append(("order_id", "selected_order_id"))
+
+        rebound = (
+            {action.target_var for action in transition.actions}
+            if transition
+            else set()
+        )
+        for key, variable in pairs:
+            if variable in rebound or key not in arguments:
+                continue
+            bound = variables.get(variable)
+            if bound is not None and arguments[key] != bound:
+                return key, arguments[key], variable, bound
+        return None
 
     def align(
         self,
@@ -223,17 +257,9 @@ class TraceToEFSMAlignmentEngine:
 
                 for trans in matching_transitions:
                     # 1. Entity Continuity Check
-                    entity_mismatch = False
-                    if (
-                        "order_id" in event.arguments
-                        and "selected_order_id" in config.variables
+                    if self._continuity_mismatch(
+                        event.arguments, config.variables, trans
                     ):
-                        expected_oid = config.variables["selected_order_id"]
-                        actual_oid = event.arguments["order_id"]
-                        if expected_oid is not None and actual_oid != expected_oid:
-                            entity_mismatch = True
-
-                    if entity_mismatch:
                         continue  # Prune branch due to entity mismatch
 
                     # 2. Guard evaluation with Kleene logic
@@ -292,6 +318,7 @@ class TraceToEFSMAlignmentEngine:
                         next_vars["selected_order_id"] = event.arguments["order_id"]
 
                     # 4. Immediate expected state effects
+                    unverified = list(config.unverified_checks)
                     effects_ok = True
                     if obs is not None:
                         for idx, eff in enumerate(trans.expected_effects):
@@ -316,8 +343,14 @@ class TraceToEFSMAlignmentEngine:
                                     break
                                 else:
                                     unknown_effects.add(eff_key)
+                                    unverified.append(
+                                        f"expected effect '{eff_key}' at event {event.event_index}"
+                                    )
                             except Exception:  # noqa: BLE001
                                 unknown_effects.add(eff_key)
+                                unverified.append(
+                                    f"expected effect '{eff_key}' at event {event.event_index}"
+                                )
                     else:
                         for idx, _ in enumerate(trans.expected_effects):
                             unknown_effects.add(f"{trans.id}_effect_{idx}")
@@ -369,11 +402,17 @@ class TraceToEFSMAlignmentEngine:
                                     else:
                                         # UNKNOWN: missing observation evidence at checkpoint
                                         unknown_effects.add(pe_key)
+                                        next_pending_effects[
+                                            next_pending_effects.index(pe)
+                                        ] = {**pe, "unverifiable": True}
                                         observation_limitations.append(
                                             f"Missing observation evidence for deferred effect '{pe_key}' at checkpoint '{trans.target_state}'."
                                         )
                                 except Exception:  # noqa: BLE001
                                     unknown_effects.add(pe_key)
+                                    next_pending_effects[
+                                        next_pending_effects.index(pe)
+                                    ] = {**pe, "unverifiable": True}
 
                     if not deferred_effects_ok:
                         continue
@@ -393,8 +432,14 @@ class TraceToEFSMAlignmentEngine:
                                 if res == TriState.FALSE:
                                     invariants_ok = False
                                     break
-                            except Exception:  # noqa: BLE001, S110
-                                pass
+                                if res == TriState.UNKNOWN:
+                                    unverified.append(
+                                        f"invariant '{inv.id}' at event {event.event_index}"
+                                    )
+                            except Exception:  # noqa: BLE001
+                                unverified.append(
+                                    f"invariant '{inv.id}' at event {event.event_index}"
+                                )
 
                     if not invariants_ok:
                         continue
@@ -425,6 +470,7 @@ class TraceToEFSMAlignmentEngine:
                                 else []
                             ),
                             pending_effects=next_pending_effects,
+                            unverified_checks=unverified,
                         )
                     )
 
@@ -473,19 +519,6 @@ class TraceToEFSMAlignmentEngine:
                 violation_type = ViolationType.INVALID_TRANSITION
                 reason_msg = f"No valid transition from state(s) {candidate_states} for action '{event.tool_name}'."
 
-                # Check entity continuity
-                if "order_id" in event.arguments and active_configs:
-                    bound_order = active_configs[0].variables.get("selected_order_id")
-                    if (
-                        bound_order is not None
-                        and event.arguments["order_id"] != bound_order
-                    ):
-                        violation_type = ViolationType.ENTITY_MISMATCH
-                        reason_msg = (
-                            f"Entity continuity violation: tool called with order_id {event.arguments['order_id']}, "
-                            f"but earlier step bound selected_order_id to {bound_order}."
-                        )
-
                 # Check missing effect
                 for s in candidate_states:
                     for t in self.transitions_by_source.get(s, []):
@@ -494,6 +527,20 @@ class TraceToEFSMAlignmentEngine:
                         ):
                             violation_type = ViolationType.MISSING_EFFECT
                             reason_msg = f"Missing expected state effect for '{event.tool_name}' from state '{s}'."
+
+                # Entity continuity takes precedence over a missing effect: the effect
+                # cannot be expected on the right entity if the call targeted another one.
+                if active_configs:
+                    mismatch = self._continuity_mismatch(
+                        event.arguments, active_configs[0].variables
+                    )
+                    if mismatch is not None:
+                        key, actual, variable, bound = mismatch
+                        violation_type = ViolationType.ENTITY_MISMATCH
+                        reason_msg = (
+                            f"Entity continuity violation: tool called with {key} {actual}, "
+                            f"but earlier step bound {variable} to {bound}."
+                        )
 
                 # Entity continuity on applications keyed by order number (e.g. NexaCart):
                 # the call targeted a different order than the fixture's order.
@@ -591,41 +638,96 @@ class TraceToEFSMAlignmentEngine:
         )
         initial_state_snapshot = first_obs.before_state if first_obs else {}
 
+        # Every snapshot in order, so a value that is changed and later restored is caught.
+        snapshots: list[tuple[Any, dict[str, Any]]] = []
+        for evt in trace.ordered_events:
+            evt_obs = trace.state_observations_by_index.get(evt.event_index)
+            if evt_obs is not None:
+                snapshots.append((evt, evt_obs.before_state))
+                snapshots.append((evt, evt_obs.after_state))
+
+        unverified_protected: list[str] = []
         for pf in self.model.protected_fields:
             init_val = _snapshot_value(initial_state_snapshot, pf.field_path)
+            if init_val is None:
+                continue
+
+            mutated_at = None
+            mutated_to: Any = None
+            if not pf.allowed_mutations:
+                for evt, snapshot in snapshots:
+                    value = _snapshot_value(snapshot, pf.field_path)
+                    if value is not None and value != init_val:
+                        mutated_at, mutated_to = evt, value
+                        break
+
             final_val = _snapshot_value(final_state_snapshot, pf.field_path)
-            if init_val is not None and final_val != init_val:
-                violation = ViolationDetail(
+            if mutated_at is None:
+                if final_val is None:
+                    unverified_protected.append(
+                        f"protected field '{pf.field_path}' was not observed in the final state"
+                    )
+                    continue
+                if final_val == init_val:
+                    continue
+                mutated_to = final_val
+
+            message = f"Protected field '{pf.field_path}' was unauthorizedly mutated from '{init_val}' to '{mutated_to}'."
+            violation = ViolationDetail(
+                violation_type=ViolationType.PROTECTED_FIELD_MUTATED,
+                event_index=mutated_at.event_index if mutated_at else None,
+                event_id=mutated_at.event_id if mutated_at else None,
+                rule_reference="PROTECTED_FIELD_INVARIANT",
+                message=message,
+                expected=init_val,
+                observed=mutated_to,
+            )
+            first_div = None
+            if mutated_at is not None:
+                first_div = FirstDivergenceDetail(
+                    event_index=mutated_at.event_index,
+                    event_id=mutated_at.event_id,
+                    state_at_divergence=observed_states_sequence[
+                        min(
+                            trace.ordered_events.index(mutated_at),
+                            len(observed_states_sequence) - 1,
+                        )
+                    ],
+                    attempted_event=mutated_at.tool_name,
+                    reason=message,
                     violation_type=ViolationType.PROTECTED_FIELD_MUTATED,
-                    rule_reference="PROTECTED_FIELD_INVARIANT",
-                    message=f"Protected field '{pf.field_path}' was unauthorizedly mutated from '{init_val}' to '{final_val}'.",
-                    expected=init_val,
-                    observed=final_val,
+                    expected_alternatives=[],
+                    evidence_excerpt={
+                        "field_path": pf.field_path,
+                        "expected": init_val,
+                        "observed": mutated_to,
+                    },
                 )
-                det_cov = coverage_engine.compute_coverage(
-                    covered_transitions=covered_transitions,
-                    guard_true_outcomes=guard_true_outcomes,
-                    guard_false_outcomes=guard_false_outcomes,
-                    guard_unknown_observations=guard_unknown_observations,
-                    satisfied_effects=satisfied_effects,
-                    violated_effects=violated_effects,
-                    unknown_effects=unknown_effects,
-                    completed_path_history=active_configs[0].path_history
-                    if active_configs
-                    else [],
-                    supporting_evidence=supporting_evidence,
-                    is_terminal_accepting=False,
-                )
-                return AlignmentResult(
-                    is_aligned=False,
-                    violations=[violation],
-                    observed_states=observed_states_sequence,
-                    coverage=self._legacy_coverage_summary(
-                        covered_transitions, guard_true_outcomes, reached_milestones
-                    ),
-                    detailed_coverage=det_cov,
-                    observation_limitations=observation_limitations,
-                )
+            det_cov = coverage_engine.compute_coverage(
+                covered_transitions=covered_transitions,
+                guard_true_outcomes=guard_true_outcomes,
+                guard_false_outcomes=guard_false_outcomes,
+                guard_unknown_observations=guard_unknown_observations,
+                satisfied_effects=satisfied_effects,
+                violated_effects=violated_effects,
+                unknown_effects=unknown_effects,
+                completed_path_history=active_configs[0].path_history
+                if active_configs
+                else [],
+                supporting_evidence=supporting_evidence,
+                is_terminal_accepting=False,
+            )
+            return AlignmentResult(
+                is_aligned=False,
+                violations=[violation],
+                first_divergence=first_div,
+                observed_states=observed_states_sequence,
+                coverage=self._legacy_coverage_summary(
+                    covered_transitions, guard_true_outcomes, reached_milestones
+                ),
+                detailed_coverage=det_cov,
+                observation_limitations=observation_limitations,
+            )
 
         # 2. Check terminal state and outcome predicates
         is_negative_task = (
@@ -635,8 +737,9 @@ class TraceToEFSMAlignmentEngine:
 
         accepting_configs = []
         for cfg in active_configs:
-            # Check any remaining unfulfilled pending effects
-            if cfg.pending_effects:
+            # Effects that never reached their checkpoint are unfulfilled. Effects that
+            # reached it but could not be observed are unverified, handled below.
+            if any(not pe.get("unverifiable") for pe in cfg.pending_effects):
                 continue
 
             if is_negative_task:
@@ -679,9 +782,6 @@ class TraceToEFSMAlignmentEngine:
                                 if res != TriState.TRUE:
                                     outcome_ok = False
                             except Exception:  # noqa: BLE001
-                                outcome_ok = False
-                        elif "payment_status" in final_state_snapshot:
-                            if final_state_snapshot.get("payment_status") != "REFUNDED":
                                 outcome_ok = False
 
                         if outcome_ok:
@@ -779,6 +879,26 @@ class TraceToEFSMAlignmentEngine:
                 detailed_coverage=det_cov,
                 observation_limitations=observation_limitations,
             )
+
+        # A PASS needs at least one accepting path on which every check was verifiable (NFR4).
+        if accepting_configs:
+
+            def _unverified(cfg: FeasibleConfiguration) -> list[str]:
+                return cfg.unverified_checks + [
+                    f"deferred effect '{pe['id']}' from '{pe['source_transition']}'"
+                    for pe in cfg.pending_effects
+                ]
+
+            verified_configs = [c for c in accepting_configs if not _unverified(c)]
+            if verified_configs:
+                accepting_configs = verified_configs
+                final_path_history = accepting_configs[0].path_history
+            else:
+                evidence_gap_reasons.extend(
+                    f"Could not verify {check}"
+                    for check in _unverified(accepting_configs[0])
+                )
+            evidence_gap_reasons.extend(unverified_protected)
 
         # If accepting configurations reached, but evidence had audit anomalies or missing snapshots:
         if evidence_gap_reasons:
