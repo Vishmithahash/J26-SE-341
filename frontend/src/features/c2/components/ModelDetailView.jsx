@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import { PredicateViewer } from './PredicateViewer';
 import { EfsmGraphView } from './EfsmGraphView';
+import { describeVariableUpdate } from '../utils/describeVariableUpdate';
 
 export const ModelDetailView = ({
   model,
@@ -565,7 +566,7 @@ export const ModelDetailView = ({
                                         key={i}
                                         className="text-[11px] font-mono px-2 py-0.5 rounded bg-slate-200 dark:bg-slate-800 text-slate-800 dark:text-slate-200"
                                       >
-                                        {act.variable_name} = {typeof act.expression === 'object' ? JSON.stringify(act.expression) : String(act.expression)}
+                                        {describeVariableUpdate(act)}
                                       </code>
                                     ))}
                                   </div>

@@ -1,6 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildGraphLayout } from '../utils/efsmGraphLayout.js';
+import { describeVariableUpdate } from '../utils/describeVariableUpdate.js';
 
 const state = (id) => ({ id, name: id });
 const move = (id, from, to, trigger = id, extra = {}) => ({
@@ -116,4 +117,22 @@ describe('Component 2: EFSM state graph layout', () => {
     for (const n of layout.nodes) assert.ok(n.y > 0 && n.y < layout.height);
     for (const e of layout.edges) assert.ok(e.label.y > 0 && e.label.y < layout.height);
   });
+});
+
+describe('Component 2: variable update labels', () => {
+  const ref = { scope: 'event', path: 'arguments.booking_id' };
+  const cases = [
+    ['SET from a field', { target_var: 'booking', op: 'SET', source_ref: ref }, 'booking = event.arguments.booking_id'],
+    ['SET from a literal', { target_var: 'status', op: 'SET', literal_value: 'OPEN' }, 'status = "OPEN"'],
+    ['SET to null', { target_var: 'status', op: 'SET', literal_value: null }, 'status = null'],
+    ['SET to false', { target_var: 'paid', op: 'SET', literal_value: false }, 'paid = false'],
+    ['missing op defaults to SET', { target_var: 'n', literal_value: 0 }, 'n = 0'],
+    ['INCREMENT', { target_var: 'attempts', op: 'INCREMENT', literal_value: 1 }, 'attempts += 1'],
+    ['APPEND', { target_var: 'seen', op: 'APPEND', source_ref: ref }, 'append event.arguments.booking_id to seen'],
+    ['DELETE', { target_var: 'temp', op: 'DELETE' }, 'delete temp'],
+  ];
+
+  for (const [name, action, expected] of cases) {
+    it(name, () => assert.equal(describeVariableUpdate(action), expected));
+  }
 });

@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { ZoomIn, ZoomOut, Maximize2, X } from 'lucide-react';
 import { PredicateViewer } from './PredicateViewer';
 import { buildGraphLayout, NODE_WIDTH, NODE_HEIGHT } from '../utils/efsmGraphLayout';
+import { describeVariableUpdate } from '../utils/describeVariableUpdate';
 
 const KIND_STYLES = {
   initial: {
@@ -44,14 +45,6 @@ function edgeLabelLines(edge) {
   return [...shown, `+${edge.triggers.length - shown.length} more`];
 }
 
-function describeUpdate(action) {
-  if (action.source_ref) return `${action.target_var} ← ${action.source_ref.scope}.${action.source_ref.path}`;
-  if (action.literal_value !== undefined && action.literal_value !== null) {
-    return `${action.target_var} ← ${JSON.stringify(action.literal_value)}`;
-  }
-  return `${action.op || 'UPDATE'} ${action.target_var}`;
-}
-
 const TransitionCard = ({ transition }) => (
   <div className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#131A26] space-y-2">
     <div className="flex items-center gap-2 flex-wrap">
@@ -72,7 +65,7 @@ const TransitionCard = ({ transition }) => (
         <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">Variable updates</div>
         {transition.actions.map((action, i) => (
           <code key={i} className="block text-[11px] text-slate-700 dark:text-slate-300">
-            {describeUpdate(action)}
+            {describeVariableUpdate(action)}
           </code>
         ))}
       </div>
