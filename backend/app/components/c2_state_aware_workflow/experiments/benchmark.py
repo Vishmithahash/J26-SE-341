@@ -75,13 +75,20 @@ class BenchmarkSuiteBuilder:
         self,
         dataset_id: str = "c2_benchmark_v1",
         name: str = "C2 Multi-Domain Portability & Robustness Benchmark",
-        version: str = "1.0.0",
+        version: str | None = None,
+        legacy: bool = False,
     ) -> tuple[
         ExperimentDatasetManifest,
         dict[str, EFSMModelDefinition],
         dict[str, GeneratedTestDefinition],
     ]:
-        """Build a balanced dataset of at least 100 distinct cases partitioned without leakage."""
+        """Build a balanced dataset of at least 100 distinct cases partitioned without leakage.
+
+        ``legacy=True`` rebuilds v1.0, in which the five variations of each case type are
+        the same trace with a different entity ID. It is kept only so results reported
+        on v1.0 can be reproduced.
+        """
+        version = version or ("1.0.0" if legacy else "1.1.0")
         cases: list[ExperimentCaseRecord] = []
 
         # 5 workflows * 5 families * 5 variants = 125 distinct feasible cases!
@@ -117,6 +124,16 @@ class BenchmarkSuiteBuilder:
                 self._generate_lms_evidence,
             ),
         ]
+
+        if not legacy:
+            from app.components.c2_state_aware_workflow.experiments.core_cases import (
+                distinct_generator,
+            )
+
+            workflow_configs = [
+                (wf, dom, task, distinct_generator(self.project_id, wf, fn))
+                for wf, dom, task, fn in workflow_configs
+            ]
 
         case_idx = 1
         for wf_id, domain, task_desc, gen_fn in workflow_configs:

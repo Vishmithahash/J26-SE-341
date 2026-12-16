@@ -6,6 +6,7 @@ Usage:
 
 Add --extended to run benchmark v2: the same 125 cases plus 75 cases for repeated-action,
 wrong-entity and illegal-transition faults.
+Add --legacy to reproduce the original v1.0 cases (five copies of each trace).
 """
 
 import argparse
@@ -39,7 +40,7 @@ from app.components.c2_state_aware_workflow.experiments.runner import (
 
 
 def run_benchmark_pipeline(
-    output_dir: str | None = None, extended: bool = False
+    output_dir: str | None = None, extended: bool = False, legacy: bool = False
 ) -> int:
     """Execute complete benchmark pipeline, baseline evaluation, overhead profiling, and report generation."""
     print("=" * 80)
@@ -55,7 +56,7 @@ def run_benchmark_pipeline(
         manifest, models, tests = builder.build_benchmark_manifest(
             dataset_id="c2_benchmark_v1",
             name="C2 Multi-Domain Portability & Robustness Benchmark",
-            version="1.0.0",
+            legacy=legacy,
         )
     print(f"  ✓ Total distinct cases: {manifest.case_count}")
     print(f"  ✓ Development partition: {manifest.development_count} cases")
@@ -204,7 +205,8 @@ def run_benchmark_pipeline(
             print(f"    [{mark}] {target_key}")
 
     # Export Files
-    default_dir = "backend_c2_benchmark_results" + ("_v2" if extended else "")
+    suffix = "_v2" if extended else "_legacy" if legacy else ""
+    default_dir = "backend_c2_benchmark_results" + suffix
     out_path = Path(output_dir or default_dir)
     out_path.mkdir(parents=True, exist_ok=True)
 
@@ -289,13 +291,23 @@ def main():
         default=None,
         help="Directory to save reviewable JSON and CSV artifacts",
     )
-    parser.add_argument(
+    dataset = parser.add_mutually_exclusive_group()
+    dataset.add_argument(
+        "--legacy",
+        action="store_true",
+        help="Run the original v1.0 cases, in which each trace is copied five times",
+    )
+    dataset.add_argument(
         "--extended",
         action="store_true",
         help="Also run the repeated-action, wrong-entity and illegal-transition cases",
     )
     args = parser.parse_args()
-    sys.exit(run_benchmark_pipeline(args.output_dir, extended=args.extended))
+    sys.exit(
+        run_benchmark_pipeline(
+            args.output_dir, extended=args.extended, legacy=args.legacy
+        )
+    )
 
 
 if __name__ == "__main__":

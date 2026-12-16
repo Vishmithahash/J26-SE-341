@@ -1,9 +1,9 @@
-"""Extended benchmark (v2): the 125 v1 cases plus 75 cases for three more fault types.
+"""Extended benchmark (v2): the 125 core cases plus 75 cases for three more fault types.
 
 The proposal's mutation catalogue names skipped, reordered, repeated, illegal-transition,
 wrong-entity and missing-effect faults. v1 covers skipped, reordered and missing-effect.
 This module adds the other three, with five different trace shapes per fault type and
-workflow. v1 is left untouched so its published numbers stay reproducible.
+workflow. The core 125 cases are included as they are.
 
 Usage:
     python -m app.components.c2_state_aware_workflow.experiments.cli --extended
@@ -431,14 +431,14 @@ def build_extended_manifest(
 
     dev = sum(1 for c in cases if c.partition == DatasetPartition.DEVELOPMENT)
     held = len(cases) - dev
-    dataset_id, version = "c2_benchmark_v2", "2.0.0"
+    dataset_id, version = "c2_benchmark_v2", "2.1.0"
     manifest = base.model_copy(
         update={
             "dataset_id": dataset_id,
             "name": "C2 Multi-Domain Benchmark with Extended Fault Types",
             "version": version,
             "description": (
-                "The 125 v1 cases plus 75 repeated-action, wrong-entity and "
+                "The 125 core cases plus 75 repeated-action, wrong-entity and "
                 "illegal-transition cases across the same 5 workflows."
             ),
             "manifest_digest": _compute_sha256(
