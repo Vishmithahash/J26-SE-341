@@ -256,13 +256,7 @@ class TraceToEFSMAlignmentEngine:
                 ]
 
                 for trans in matching_transitions:
-                    # 1. Entity Continuity Check
-                    if self._continuity_mismatch(
-                        event.arguments, config.variables, trans
-                    ):
-                        continue  # Prune branch due to entity mismatch
-
-                    # 2. Guard evaluation with Kleene logic
+                    # 1. Guard evaluation with Kleene logic
                     guard_sat = TriState.TRUE
                     if trans.guard:
                         if obs is not None:
@@ -295,6 +289,13 @@ class TraceToEFSMAlignmentEngine:
                             guard_true_outcomes.add(trans.id)
                         elif guard_sat == TriState.UNKNOWN:
                             guard_unknown_observations.add(trans.id)
+
+                    # 2. Entity Continuity Check. Runs after the guard so that a guard
+                    # which rejects a wrong entity is still recorded as a FALSE outcome.
+                    if self._continuity_mismatch(
+                        event.arguments, config.variables, trans
+                    ):
+                        continue  # Prune branch due to entity mismatch
 
                     # 3. Apply transition updates to runtime variables
                     next_vars = copy.deepcopy(config.variables)
