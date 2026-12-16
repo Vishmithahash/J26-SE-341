@@ -20,6 +20,7 @@ import {
   RefreshCw,
 } from 'lucide-react';
 import { PredicateViewer } from './PredicateViewer';
+import { EfsmGraphView } from './EfsmGraphView';
 
 export const ModelDetailView = ({
   model,
@@ -35,7 +36,7 @@ export const ModelDetailView = ({
   allVersions = [],
   onSelectVersion,
 }) => {
-  const [activeTab, setActiveTab] = useState('transitions');
+  const [activeTab, setActiveTab] = useState('graph');
   const [copiedHash, setCopiedHash] = useState(false);
   const [expandedTransitionId, setExpandedTransitionId] = useState(null);
 
@@ -354,6 +355,19 @@ export const ModelDetailView = ({
       <div className="flex items-center overflow-x-auto border-b border-slate-200 dark:border-slate-800 px-6 bg-white dark:bg-[#131A26]">
         <button
           type="button"
+          onClick={() => setActiveTab('graph')}
+          className={`py-3 text-xs font-semibold border-b-2 whitespace-nowrap transition-colors mr-5 flex items-center gap-1.5 ${
+            activeTab === 'graph'
+              ? 'border-indigo-600 text-indigo-600 dark:border-indigo-400 dark:text-indigo-400'
+              : 'border-transparent text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200'
+          }`}
+        >
+          <Workflow className="w-3.5 h-3.5" />
+          State Graph
+        </button>
+
+        <button
+          type="button"
           onClick={() => setActiveTab('transitions')}
           className={`py-3 text-xs font-semibold border-b-2 whitespace-nowrap transition-colors mr-5 flex items-center gap-1.5 ${
             activeTab === 'transitions'
@@ -446,6 +460,15 @@ export const ModelDetailView = ({
 
       {/* Tab Panels */}
       <div className="p-6">
+        {/* Tab: State Graph */}
+        {activeTab === 'graph' && (
+          <EfsmGraphView
+            key={`${model.model_id}@${model.version}`}
+            definition={model.definition}
+            version={model.version}
+          />
+        )}
+
         {/* Tab: Transitions */}
         {activeTab === 'transitions' && (
           <div className="space-y-4">
