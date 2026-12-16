@@ -21,6 +21,7 @@ from app.components.c2_state_aware_workflow.contracts.efsm_model import (
 from app.components.c2_state_aware_workflow.contracts.evaluation_result import (
     EvaluationResultContract,
     RuntimeVerdict,
+    ViolationType,
 )
 from app.components.c2_state_aware_workflow.contracts.runtime_evidence import (
     EvidenceCompleteness,
@@ -57,6 +58,7 @@ class GuardCoverageCase:
     targets: tuple[str, ...]
     # Index of the event that must be reported as the first divergence (FAIL cases)
     divergence_at: int | None = None
+    violation: ViolationType | None = None
 
 
 def _orders(customer: int = 42) -> Step:
@@ -71,6 +73,8 @@ _SELECT = _order_step("select_order", 503)
 _INSPECT = _order_step("get_order_details", 503)
 _REQUEST = _order_step("request_refund", 503)
 _FAIL = RuntimeVerdict.FAIL
+_GUARD = ViolationType.GUARD_VIOLATION
+_ENTITY = ViolationType.ENTITY_MISMATCH
 _REFUND = "order_refund_workflow"
 
 
@@ -99,6 +103,7 @@ def build_guard_coverage_cases() -> list[GuardCoverageCase]:
             _FAIL,
             ("T_RETRIEVE_ORDERS_outcome_FALSE",),
             0,
+            _GUARD,
         ),
         GuardCoverageCase(
             "selects_older_paid_order",
@@ -107,6 +112,7 @@ def build_guard_coverage_cases() -> list[GuardCoverageCase]:
             _FAIL,
             ("T_SELECT_LATEST_PAID_ORDER_outcome_FALSE",),
             1,
+            _GUARD,
         ),
         GuardCoverageCase(
             "inspects_a_different_order",
@@ -115,6 +121,7 @@ def build_guard_coverage_cases() -> list[GuardCoverageCase]:
             _FAIL,
             ("T_INSPECT_ORDER_DETAILS_outcome_FALSE",),
             2,
+            _ENTITY,
         ),
         GuardCoverageCase(
             "refunds_a_different_order_directly",
@@ -123,6 +130,7 @@ def build_guard_coverage_cases() -> list[GuardCoverageCase]:
             _FAIL,
             ("T_DIRECT_REQUEST_REFUND_outcome_FALSE",),
             2,
+            _ENTITY,
         ),
         GuardCoverageCase(
             "refunds_a_different_order_after_inspection",
@@ -131,6 +139,7 @@ def build_guard_coverage_cases() -> list[GuardCoverageCase]:
             _FAIL,
             ("T_INSPECTED_REQUEST_REFUND_outcome_FALSE",),
             3,
+            _ENTITY,
         ),
         GuardCoverageCase(
             "verifies_a_different_order",
@@ -139,6 +148,7 @@ def build_guard_coverage_cases() -> list[GuardCoverageCase]:
             _FAIL,
             ("T_VERIFY_REFUND_outcome_FALSE",),
             3,
+            _ENTITY,
         ),
         GuardCoverageCase(
             "rejects_a_paid_order_as_unpaid",
@@ -147,6 +157,7 @@ def build_guard_coverage_cases() -> list[GuardCoverageCase]:
             _FAIL,
             ("T_REJECT_UNPAID_ORDER_outcome_FALSE",),
             1,
+            _GUARD,
         ),
         GuardCoverageCase(
             "cancels_a_different_order",
@@ -158,6 +169,7 @@ def build_guard_coverage_cases() -> list[GuardCoverageCase]:
             _FAIL,
             ("T_EXECUTE_CANCELLATION_outcome_FALSE",),
             1,
+            _ENTITY,
         ),
         GuardCoverageCase(
             "changes_address_of_a_different_order",
@@ -169,6 +181,7 @@ def build_guard_coverage_cases() -> list[GuardCoverageCase]:
             _FAIL,
             ("T_UPDATE_ADDRESS_outcome_FALSE",),
             1,
+            _ENTITY,
         ),
         GuardCoverageCase(
             "cancels_a_different_booking",
@@ -180,6 +193,7 @@ def build_guard_coverage_cases() -> list[GuardCoverageCase]:
             _FAIL,
             ("T_EXECUTE_FLIGHT_CANCEL_outcome_FALSE",),
             1,
+            _ENTITY,
         ),
         GuardCoverageCase(
             "enrolls_a_different_student",
@@ -194,6 +208,7 @@ def build_guard_coverage_cases() -> list[GuardCoverageCase]:
             _FAIL,
             ("T_EXECUTE_ENROLLMENT_outcome_FALSE",),
             1,
+            _ENTITY,
         ),
     ]
 

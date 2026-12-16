@@ -28,6 +28,7 @@ def test_case_gets_the_right_verdict_and_exercises_its_guard(case, models) -> No
     if case.divergence_at is not None:
         assert result.first_divergence is not None
         assert result.first_divergence.event_index == case.divergence_at
+        assert result.first_divergence.violation_type == case.violation
 
     assert result.detailed_coverage is not None
     covered = set(result.detailed_coverage.guard_outcome_coverage.covered_targets)

@@ -3,6 +3,9 @@
 Runs the complete 125-case multi-domain benchmark without requiring external network or paid credentials.
 Usage:
     python -m app.components.c2_state_aware_workflow.experiments.cli [--output-dir DIR]
+
+Add --extended to run benchmark v2: the same 125 cases plus 75 cases for repeated-action,
+wrong-entity and illegal-transition faults.
 """
 
 import argparse
@@ -24,6 +27,9 @@ from app.components.c2_state_aware_workflow.examples.refund_workflow import (
 from app.components.c2_state_aware_workflow.experiments.benchmark import (
     BenchmarkSuiteBuilder,
 )
+from app.components.c2_state_aware_workflow.experiments.fault_suite import (
+    build_extended_manifest,
+)
 from app.components.c2_state_aware_workflow.experiments.overhead import (
     OverheadProfiler,
 )
@@ -32,7 +38,9 @@ from app.components.c2_state_aware_workflow.experiments.runner import (
 )
 
 
-def run_benchmark_pipeline(output_dir: str | None = None) -> int:
+def run_benchmark_pipeline(
+    output_dir: str | None = None, extended: bool = False
+) -> int:
     """Execute complete benchmark pipeline, baseline evaluation, overhead profiling, and report generation."""
     print("=" * 80)
     print(" C2: STATE-AWARE MULTI-STEP WORKFLOW TESTING — RESEARCH BENCHMARK PIPELINE")
@@ -41,11 +49,14 @@ def run_benchmark_pipeline(output_dir: str | None = None) -> int:
     # 1. Build Multi-Domain Benchmark Suite (>=100 cases)
     print("\n[Step 1/4] Constructing versioned multi-domain benchmark suite...")
     builder = BenchmarkSuiteBuilder(project_id="c2_domain_portability_project")
-    manifest, models, tests = builder.build_benchmark_manifest(
-        dataset_id="c2_benchmark_v1",
-        name="C2 Multi-Domain Portability & Robustness Benchmark",
-        version="1.0.0",
-    )
+    if extended:
+        manifest, models, tests = build_extended_manifest(builder)
+    else:
+        manifest, models, tests = builder.build_benchmark_manifest(
+            dataset_id="c2_benchmark_v1",
+            name="C2 Multi-Domain Portability & Robustness Benchmark",
+            version="1.0.0",
+        )
     print(f"  ✓ Total distinct cases: {manifest.case_count}")
     print(f"  ✓ Development partition: {manifest.development_count} cases")
     print(f"  ✓ Held-out partition:    {manifest.held_out_count} cases")
@@ -168,6 +179,17 @@ def run_benchmark_pipeline(output_dir: str | None = None) -> int:
             )
         print("-" * 115)
 
+    print("\nFaults detected by fault type:")
+    print(f"  {'Fault type':<30} {'B1':>7} {'B2':>7} {'B3':>7} {'B4':>7}")
+    for family, by_method in report.metrics_by_mutation.items():
+        if family == "NONE":
+            continue
+        cells = []
+        for b_type in BaselineType:
+            m = by_method[b_type.value]
+            cells.append(f"{m.true_positives}/{m.total_evaluated}")
+        print(f"  {family:<30} " + " ".join(f"{c:>7}" for c in cells))
+
     # Acceptance Targets Verification by Method
     print("\nAcceptance Targets Verification by Method (Proposal Thresholds):")
     for m_id, targets in report.acceptance_criteria_by_method.items():
@@ -182,7 +204,8 @@ def run_benchmark_pipeline(output_dir: str | None = None) -> int:
             print(f"    [{mark}] {target_key}")
 
     # Export Files
-    out_path = Path(output_dir or "backend_c2_benchmark_results")
+    default_dir = "backend_c2_benchmark_results" + ("_v2" if extended else "")
+    out_path = Path(output_dir or default_dir)
     out_path.mkdir(parents=True, exist_ok=True)
 
     manifest_file = out_path / "c2_benchmark_manifest.json"
@@ -266,8 +289,13 @@ def main():
         default=None,
         help="Directory to save reviewable JSON and CSV artifacts",
     )
+    parser.add_argument(
+        "--extended",
+        action="store_true",
+        help="Also run the repeated-action, wrong-entity and illegal-transition cases",
+    )
     args = parser.parse_args()
-    sys.exit(run_benchmark_pipeline(args.output_dir))
+    sys.exit(run_benchmark_pipeline(args.output_dir, extended=args.extended))
 
 
 if __name__ == "__main__":

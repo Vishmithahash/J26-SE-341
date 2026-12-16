@@ -237,6 +237,10 @@ class TraceToEFSMAlignmentEngine:
         for i, event in enumerate(trace.ordered_events):
             next_configs: list[FeasibleConfiguration] = []
             obs = trace.state_observations_by_index.get(event.event_index)
+            # Used to label a divergence as a guard violation when every
+            # transition matching this call was ruled out by its guard.
+            guard_blocked: list[tuple[str, str]] = []
+            guard_passed = False
 
             if obs is None:
                 gap_msg = f"Missing state snapshot for event index {event.event_index} ('{event.tool_name}')"
@@ -282,8 +286,10 @@ class TraceToEFSMAlignmentEngine:
                     # TriState.FALSE strictly prunes candidate transition
                     if guard_sat == TriState.FALSE:
                         guard_false_outcomes.add(trans.id)
+                        guard_blocked.append((curr_state, trans.id))
                         continue
 
+                    guard_passed = True
                     if trans.guard:
                         if guard_sat == TriState.TRUE:
                             guard_true_outcomes.add(trans.id)
@@ -529,8 +535,19 @@ class TraceToEFSMAlignmentEngine:
                             violation_type = ViolationType.MISSING_EFFECT
                             reason_msg = f"Missing expected state effect for '{event.tool_name}' from state '{s}'."
 
-                # Entity continuity takes precedence over a missing effect: the effect
-                # cannot be expected on the right entity if the call targeted another one.
+                # A false guard means the call was never permitted, so its effects
+                # were never due: this is not a missing effect.
+                if guard_blocked and not guard_passed:
+                    blocked_state, blocked_transition = guard_blocked[0]
+                    violation_type = ViolationType.GUARD_VIOLATION
+                    reason_msg = (
+                        f"Guard on '{blocked_transition}' is false for "
+                        f"'{event.tool_name}' from state '{blocked_state}' "
+                        f"with arguments {event.arguments}."
+                    )
+
+                # Entity continuity takes precedence over a guard violation or a missing
+                # effect: the call targeted a different entity altogether.
                 if active_configs:
                     mismatch = self._continuity_mismatch(
                         event.arguments, active_configs[0].variables
