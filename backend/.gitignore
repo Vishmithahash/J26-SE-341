@@ -22,3 +22,6 @@ htmlcov/
 
 # Local evidence artifacts
 evidence_output/
+
+# Saved logins of connected applications under test (this machine only)
+.local/

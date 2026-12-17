@@ -16,6 +16,7 @@ from app.components.c4_policy_aware_safety.api.live_router import (
 from app.database import engine
 from app.health import router as health_router
 from app.shared.auth.router import router as shared_auth_router
+from app.shared.aut.router import router as shared_testing_api_router
 from app.shared.integration.router import router as shared_integration_router
 from app.shared.llm.router import router as shared_llm_router
 from app.shared.projects.router import router as shared_projects_router
@@ -74,6 +75,7 @@ async def generic_exception_handler(request: Request, exc: Exception):
 app.include_router(health_router)
 app.include_router(shared_auth_router)
 app.include_router(shared_projects_router)
+app.include_router(shared_testing_api_router)
 app.include_router(shared_llm_router)
 app.include_router(shared_integration_router)
 app.include_router(c1_router)

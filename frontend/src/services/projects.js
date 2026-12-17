@@ -133,6 +133,28 @@ export const projectsApi = {
   },
 
   /**
+   * The testing API connection of a project (the app its live tests run against).
+   */
+  async getTestingApi(projectId) {
+    return request(`/api/v1/projects/${encodeURIComponent(projectId)}/testing-api`, {
+      method: 'GET',
+    });
+  },
+
+  async saveTestingApi(projectId, payload) {
+    return request(`/api/v1/projects/${encodeURIComponent(projectId)}/testing-api`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  async deleteTestingApi(projectId) {
+    return request(`/api/v1/projects/${encodeURIComponent(projectId)}/testing-api`, {
+      method: 'DELETE',
+    });
+  },
+
+  /**
    * Get input references for a project.
    */
   async getProjectInputs(projectId) {

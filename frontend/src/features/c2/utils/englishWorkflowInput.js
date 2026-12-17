@@ -29,7 +29,7 @@ export const buildEnglishWorkflowInput = ({
   return {
     schema_version: '2026.1',
     project_id: projectId,
-    domain: 'ecommerce',
+    domain: inputs.domain || 'ecommerce',
     workflow_id: workflowIdFromName(name, now),
     name: name.trim(),
     version: '1.0.0',

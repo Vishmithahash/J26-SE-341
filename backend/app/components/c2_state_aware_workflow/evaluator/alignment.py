@@ -35,6 +35,9 @@ from app.components.c2_state_aware_workflow.evaluator.coverage import (
     ObservedCoverageEngine,
 )
 from app.components.c2_state_aware_workflow.evaluator.normalizer import NormalizedTrace
+from app.components.c2_state_aware_workflow.contracts.app_binding import (
+    record_keys_for,
+)
 from app.components.c2_state_aware_workflow.predicates.evaluator import (
     EvaluationContext,
     evaluate_predicate,
@@ -560,20 +563,24 @@ class TraceToEFSMAlignmentEngine:
                             f"but earlier step bound {variable} to {bound}."
                         )
 
-                # Entity continuity on applications keyed by order number (e.g. NexaCart):
-                # the call targeted a different order than the fixture's order.
-                expected_number = fixture_ctx.get("orderNumber")
-                actual_number = event.arguments.get("orderNumber")
-                if (
-                    expected_number is not None
-                    and actual_number is not None
-                    and actual_number != expected_number
-                ):
-                    violation_type = ViolationType.ENTITY_MISMATCH
-                    reason_msg = (
-                        f"Entity continuity violation: '{event.tool_name}' targeted order "
-                        f"'{actual_number}', but the workflow's order is '{expected_number}'."
-                    )
+                # Entity continuity on connected applications: the call targeted a different
+                # record than the fixture's record. The identifying fields come from the model
+                # (NexaCart: orderNumber).
+                for record_key in record_keys_for(self.model.assumptions):
+                    expected_value = fixture_ctx.get(record_key)
+                    actual_value = event.arguments.get(record_key)
+                    if (
+                        expected_value is not None
+                        and actual_value is not None
+                        and actual_value != expected_value
+                    ):
+                        label = "order" if record_key == "orderNumber" else record_key
+                        violation_type = ViolationType.ENTITY_MISMATCH
+                        reason_msg = (
+                            f"Entity continuity violation: '{event.tool_name}' targeted {label} "
+                            f"'{actual_value}', but the workflow's {label} is '{expected_value}'."
+                        )
+                        break
 
                 first_div = FirstDivergenceDetail(
                     event_index=event.event_index,

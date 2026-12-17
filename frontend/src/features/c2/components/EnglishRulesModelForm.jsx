@@ -9,6 +9,7 @@ const labelClass = 'block text-xs font-medium text-slate-700 dark:text-slate-300
 
 export const EnglishRulesModelForm = ({ projectId, onBuildCandidate, isSubmitting = false }) => {
   const [inputs, setInputs] = useState(null);
+  const appName = inputs?.application || 'the app';
   const [loadError, setLoadError] = useState('');
   const [isLoading, setIsLoading] = useState(true);
 
@@ -28,7 +29,7 @@ export const EnglishRulesModelForm = ({ projectId, onBuildCandidate, isSubmittin
       setFixtureId((current) => current || data.fixtures[0]?.fixture_id || '');
     } catch (err) {
       setInputs(null);
-      setLoadError(err.message || 'Could not read the tools from NexaCart.');
+      setLoadError(err.message || 'Could not read the tools from the app.');
     } finally {
       setIsLoading(false);
     }
@@ -43,7 +44,7 @@ export const EnglishRulesModelForm = ({ projectId, onBuildCandidate, isSubmittin
     setError('');
     setDiagnostics([]);
     if (!inputs) {
-      setError('Load the tools from NexaCart first.');
+      setError('Load the tools from the app first.');
       return;
     }
     if (!name.trim() || !task.trim() || parseRules(rulesText).length === 0) {
@@ -84,7 +85,7 @@ export const EnglishRulesModelForm = ({ projectId, onBuildCandidate, isSubmittin
       <div className="p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/50">
         <div className="flex items-center justify-between gap-3">
           <span className="text-xs font-semibold text-slate-900 dark:text-white">
-            Tools read from NexaCart
+            Tools read from {appName}
           </span>
           <button
             type="button"

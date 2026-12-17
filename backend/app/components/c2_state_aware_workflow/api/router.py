@@ -20,6 +20,16 @@ from app.components.c2_state_aware_workflow.builder.llm_synthesis import (
     LLMUnavailableError,
     SynthesisError,
 )
+from app.components.c2_state_aware_workflow.contracts.app_binding import (
+    APP_TEST_DATA_ASSUMPTION_PREFIX,
+)
+from app.components.c2_state_aware_workflow.integrations.nexacart_builder import (
+    binding_for_test_data,
+)
+from app.shared.aut.connected_apps import (
+    AppDescriptionError,
+    connected_adapter_for_project,
+)
 from app.components.c2_state_aware_workflow.builder.model_assisted import (
     ModelAssistedEFSMBuilder,
 )
@@ -147,6 +157,40 @@ def authorize_c2_project_access(
             detail="Access denied for account role.",
         )
     return get_project(db, current_user, project_id)
+
+
+def _bind_to_connected_app(
+    project_id: str, workflow_input: WorkflowInputContract
+) -> WorkflowInputContract:
+    """Attach the chosen test data of the project's connected app to the input.
+
+    The test data definition is read from the app itself, never from the request. NexaCart (and a
+    project with no connected app) needs nothing here: its models bind by fixture id.
+    """
+    assumptions = [
+        a for a in workflow_input.assumptions if not a.startswith(APP_TEST_DATA_ASSUMPTION_PREFIX)
+    ]
+    target = connected_adapter_for_project(project_id)
+    if target is not None:
+        try:
+            capabilities = target.client.get_capabilities()
+        except Exception as exc:  # noqa: BLE001
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail=f"Could not read {target.app_name}: {exc}",
+            ) from exc
+        try:
+            binding = binding_for_test_data(
+                capabilities, workflow_input.synthetic_fixture.fixture_id, target.app_name
+            )
+        except AppDescriptionError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail={"message": str(exc), "diagnostics": [str(exc)]},
+            ) from exc
+        if binding is not None:
+            assumptions.append(binding.to_assumption())
+    return workflow_input.model_copy(update={"assumptions": assumptions})
 
 
 router = APIRouter(
@@ -395,6 +439,7 @@ def build_and_propose_model(
         )
 
     if norm_mode == "llm":
+        workflow_input = _bind_to_connected_app(project_id, workflow_input)
         synthesizer = LLMModelSynthesizer(user_id=current_user.id, db=db)
         try:
             model_def = synthesizer.propose_model(workflow_input)

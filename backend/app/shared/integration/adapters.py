@@ -198,7 +198,9 @@ class LiveNexaCartTargetAdapter(BaseTargetAdapter):
         "MALFORMED_OUTPUT": "MALFORMED_OUTPUT",
     }
 
-    def __init__(self, client: Any | None = None):
+    def __init__(self, client: Any | None = None, app_name: str = "NexaCart"):
+        """``app_name`` is the connected application; any app serving the same testing API works."""
+        self.app_name = app_name
         if client is None:
             from app.shared.aut.nexacart import get_nexacart_client
 
@@ -212,7 +214,7 @@ class LiveNexaCartTargetAdapter(BaseTargetAdapter):
         ready, reasons = self.client.check_readiness()
         if not ready:
             return TargetReadinessStatus.BLOCKED, [
-                f"Live NexaCart target is not ready: {r}" for r in reasons
+                f"Live {self.app_name} target is not ready: {r}" for r in reasons
             ]
         return TargetReadinessStatus.READY, []
 
@@ -220,7 +222,9 @@ class LiveNexaCartTargetAdapter(BaseTargetAdapter):
         self, namespace: str, seed_data: dict[str, Any] | None = None
     ) -> StateSnapshot:
         seed = seed_data or {}
-        created = self.client.create_fixture(seed.get("nexacart_fixture") or {})
+        created = self.client.create_fixture(
+            seed.get("fixture") or seed.get("nexacart_fixture") or {}
+        )
         self._fixtures[namespace] = {
             "fixture_id": created["fixtureId"],
             "context": created.get("context") or {},
@@ -260,12 +264,12 @@ class LiveNexaCartTargetAdapter(BaseTargetAdapter):
         family = self.FAULT_FAMILY_MAP.get(str(hook.get("fault_family", "")).upper())
         if family is None:
             raise ValueError(
-                f"Fault family '{hook.get('fault_family')}' is not supported by the NexaCart fault gateway."
+                f"Fault family '{hook.get('fault_family')}' is not supported by the {self.app_name} fault gateway."
             )
         phase_hint = f"{hook.get('effect_phase', '')} {hook.get('interception_hook', '')}".upper()
         if "PARTIAL" in phase_hint:
             raise ValueError(
-                "PARTIAL_EFFECT faults are not supported by the NexaCart fault gateway."
+                f"PARTIAL_EFFECT faults are not supported by the {self.app_name} fault gateway."
             )
         effect_phase = "AFTER_COMMIT" if "AFTER" in phase_hint else "BEFORE_EFFECT"
         if not hook.get("target_tool"):
@@ -298,7 +302,7 @@ class LiveNexaCartTargetAdapter(BaseTargetAdapter):
         fixture = self._fixtures.get(namespace)
         if fixture is None:
             raise RuntimeError(
-                f"No live NexaCart fixture prepared for namespace '{namespace}'."
+                f"No live {self.app_name} fixture prepared for namespace '{namespace}'."
             )
         if not task_prompt:
             raise ValueError("Live execution requires a pinned task prompt.")
@@ -414,7 +418,7 @@ class LiveNexaCartTargetAdapter(BaseTargetAdapter):
             injection_delivered=injection_delivered,
             injection_details=injection_details,
             aut_metadata={
-                "application": "NexaCart",
+                "application": self.app_name,
                 "agent_run_id": agent_run.get("id"),
                 "agent_status": status,
                 "agent_provider": agent_run.get("provider"),

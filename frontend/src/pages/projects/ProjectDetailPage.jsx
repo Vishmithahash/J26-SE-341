@@ -27,6 +27,7 @@ import {
   INPUT_CATEGORIES,
 } from '../../services/projects';
 import { ConnectionStatusBadge } from '../../components/projects/ConnectionStatusBadge';
+import { TestingApiCard } from '../../components/projects/TestingApiCard';
 
 export const ProjectDetailPage = () => {
   const { projectId } = useParams();
@@ -521,6 +522,12 @@ export const ProjectDetailPage = () => {
           )}
         </div>
       </div>
+
+      <TestingApiCard
+        projectId={projectId}
+        suggestedUrl={project.backend_base_url}
+        disabled={isArchived}
+      />
 
       {/* Connection State Card & Endpoint Probes */}
       <div className="p-6 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm space-y-5">

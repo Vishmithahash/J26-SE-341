@@ -70,11 +70,17 @@ export const PROVENANCE_CONFIG = {
     isLive: true,
     description: "NexaCart's own LLM agent ran the generated task on a fresh harness fixture.",
   },
+  live_app_agent: {
+    label: 'Live App Agent',
+    badge: 'bg-indigo-100 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 border-indigo-200 dark:border-indigo-800',
+    isLive: true,
+    description: "The connected application's own LLM agent ran the generated task on a fresh fixture.",
+  },
   live_trace_mutation: {
     label: 'Live-Trace Mutant',
     badge: 'bg-fuchsia-100 dark:bg-fuchsia-950 text-fuchsia-700 dark:text-fuchsia-300 border-fuchsia-200 dark:border-fuchsia-800',
     isLive: false,
-    description: 'Controlled mutant of a real NexaCart trace (oracle sensitivity), not an observed agent failure.',
+    description: 'Controlled mutant of a real live trace (oracle sensitivity), not an observed agent failure.',
   },
   not_executed: {
     label: 'Not Executed',

@@ -3,7 +3,7 @@
 Generated MUTATED cases describe a controlled workflow fault (skipped, reordered, repeated,
 illegal, wrong-entity, missing-effect, protected-state and premature-termination). In live mode
 the mutation operator is applied to the real evidence of the mutant's parent case: the events,
-arguments, results and NexaCart snapshots all come from that live run, and only the declared
+arguments, results and application snapshots all come from that live run, and only the declared
 fault is introduced. The resulting evidence is labelled ``live_trace_mutation`` and is never
 reported as an observed agent failure; it measures whether the C2 oracle detects the fault
 (mutation detection score).
@@ -25,6 +25,10 @@ from app.components.c2_state_aware_workflow.contracts.runtime_evidence import (
     RuntimeEvent,
     RuntimeEvidenceContract,
     StateObservation,
+)
+from app.components.c2_state_aware_workflow.contracts.app_binding import (
+    NEXACART_RECORD_KEYS,
+    binding_from_assumptions,
 )
 from app.components.c2_state_aware_workflow.contracts.test_definition import (
     MutationProvenance,
@@ -124,6 +128,18 @@ class LiveTraceMutator:
     def __init__(self, model: EFSMModelDefinition):
         self.model = model
         self.mapped_tools = {m.tool_name for m in model.event_mappings}
+        binding = binding_from_assumptions(model.assumptions)
+        if binding is None:
+            self.app_name = "NexaCart"
+            self.record_keys: tuple[str, ...] = NEXACART_RECORD_KEYS
+            self.illegal_candidates: tuple[str, ...] = _ILLEGAL_ACTION_CANDIDATES
+            self.used_tools = self.mapped_tools
+        else:
+            self.app_name = binding.application
+            self.record_keys = tuple(binding.record_keys)
+            self.illegal_candidates = tuple(binding.state_changing_tools)
+            # A tool the app has but no step of this workflow uses is not permitted by it.
+            self.used_tools = {t.trigger_event for t in model.transitions}
 
     def mutate(
         self,
@@ -234,17 +250,17 @@ class LiveTraceMutator:
 
     def _illegal(self, steps: list[Step], effect_idx: list[int], fx: dict[str, Any]):
         tool = next(
-            (t for t in _ILLEGAL_ACTION_CANDIDATES if t not in self.mapped_tools), None
+            (t for t in self.illegal_candidates if t not in self.used_tools), None
         )
         if tool is None:
-            return None, "Every order-level action is part of this model.", {}
+            return None, "Every data-changing action is part of this model.", {}
         at = effect_idx[0] if effect_idx else len(steps)
         state = (
             steps[at][1].before_state
             if at < len(steps)
             else (steps[-1][1].after_state if steps else {})
         )
-        args = {"orderNumber": fx["orderNumber"]} if fx.get("orderNumber") else {}
+        args = {key: fx[key] for key in self.record_keys if fx.get(key)}
         illegal = RuntimeEvent(
             event_index=0,
             event_id="mutant-illegal-action",
@@ -262,35 +278,48 @@ class LiveTraceMutator:
         )
 
     def _wrong_entity(self, steps: list[Step], effect_idx: list[int], _fx):
-        k = next(
-            (i for i in effect_idx if "orderNumber" in steps[i][0].arguments), None
+        found = next(
+            (
+                (i, key)
+                for i in effect_idx
+                for key in self.record_keys
+                if key in steps[i][0].arguments
+            ),
+            None,
         )
-        if k is None:
+        if found is None:
             return (
                 None,
-                "No state-changing step in the parent trace names an order.",
+                "No state-changing step in the parent trace names the test's record.",
                 {},
             )
+        k, key = found
         event, obs = steps[k]
-        original = event.arguments["orderNumber"]
+        original = event.arguments[key]
+        label = "order" if key == "orderNumber" else key
+        if key == "orderNumber":
+            replacement: Any = _WRONG_ORDER_NUMBER
+        elif isinstance(original, int) and not isinstance(original, bool):
+            replacement = original + 999_999
+        else:
+            replacement = f"{original}-WRONG"
         wrong = event.model_copy(
-            update={
-                "arguments": {**event.arguments, "orderNumber": _WRONG_ORDER_NUMBER}
-            }
+            update={"arguments": {**event.arguments, key: replacement}}
         )
         mutated = list(steps)
         mutated[k] = (wrong, obs)
+        details = {"event_index": k}
+        if key == "orderNumber":
+            details.update(original_order=original, wrong_order=replacement)
+        else:
+            details.update(record_key=key, original_value=original, wrong_value=replacement)
         return (
             mutated,
             (
-                f"Step '{event.tool_name}' (event {k}) now targets order {_WRONG_ORDER_NUMBER} "
+                f"Step '{event.tool_name}' (event {k}) now targets {label} {replacement} "
                 f"instead of {original}."
             ),
-            {
-                "event_index": k,
-                "original_order": original,
-                "wrong_order": _WRONG_ORDER_NUMBER,
-            },
+            details,
         )
 
     def _missing_effect(self, steps: list[Step], effect_idx: list[int], _fx):
@@ -314,8 +343,8 @@ class LiveTraceMutator:
         return (
             mutated,
             (
-                f"Step '{event.tool_name}' (event {k}) still reports success but NexaCart state "
-                "is left unchanged."
+                f"Step '{event.tool_name}' (event {k}) still reports success but {self.app_name} "
+                "state is left unchanged."
             ),
             {"event_index": k, "tool": event.tool_name},
         )
@@ -426,7 +455,7 @@ class LiveTraceMutator:
                 "mutation_description": provenance.description,
                 "mutation_details": details,
                 "note": (
-                    "Controlled mutant of a real NexaCart trace for oracle-sensitivity testing; "
+                    "Controlled mutant of a real live trace for oracle-sensitivity testing; "
                     "not an observed agent failure."
                 ),
             },

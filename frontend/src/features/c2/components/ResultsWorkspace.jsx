@@ -162,6 +162,7 @@ export const ResultsWorkspace = ({
               <option value="">All Origins</option>
               <option value="live_agent_run">Live Agent Run</option>
               <option value="live_nexacart_agent">Live NexaCart Agent</option>
+              <option value="live_app_agent">Live App Agent</option>
               <option value="live_trace_mutation">Live-Trace Mutant</option>
               <option value="scripted_synthetic_demonstration">Scripted Demonstration</option>
               <option value="controlled_trace_fixture">Controlled Fixture</option>

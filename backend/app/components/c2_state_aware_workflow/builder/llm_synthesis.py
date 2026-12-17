@@ -36,6 +36,10 @@ from app.components.c2_state_aware_workflow.contracts.workflow_input import (
     ToolSpecification,
     WorkflowInputContract,
 )
+from app.components.c2_state_aware_workflow.contracts.app_binding import (
+    NEXACART_RECORD_KEYS,
+    binding_from_assumptions,
+)
 from app.components.c2_state_aware_workflow.predicates.expressions import (
     ComparisonOperator,
     ComparisonPredicate,
@@ -148,6 +152,8 @@ class _Vocabulary:
     state_fields: list[str]
     fixture_id: str | None
     fixture_fields: list[str] = field(default_factory=list)
+    # Fields that identify the seeded record (NexaCart: orderNumber; other apps say their own).
+    record_keys: tuple[str, ...] = ()
 
 
 def nexacart_fixture_id(workflow_input: WorkflowInputContract) -> str | None:
@@ -167,15 +173,21 @@ def _vocabulary(workflow_input: WorkflowInputContract) -> _Vocabulary:
         for m in workflow_input.observable_state_mappings
         for f in m.observable_fields
     ]
-    fixture_id = nexacart_fixture_id(workflow_input)
+    binding = binding_from_assumptions(workflow_input.assumptions)
+    if binding is not None:
+        fixture_id: str | None = binding.test_data_id
+        record_keys = tuple(binding.record_keys)
+    else:
+        fixture_id = nexacart_fixture_id(workflow_input)
+        record_keys = NEXACART_RECORD_KEYS if fixture_id else ()
     fixture_fields = sorted(workflow_input.synthetic_fixture.initial_entities)
-    if fixture_id and "orderNumber" not in fixture_fields:
-        fixture_fields.append("orderNumber")
+    fixture_fields += [k for k in record_keys if k not in fixture_fields]
     return _Vocabulary(
         tools={t.tool_name: t for t in workflow_input.tool_specifications},
         state_fields=fields,
         fixture_id=fixture_id,
         fixture_fields=fixture_fields,
+        record_keys=record_keys,
     )
 
 
@@ -478,18 +490,16 @@ def compile_proposal(
         ]
         if vocab.fixture_id and tool.has_side_effects:
             params = {p.name for p in tool.parameters}
-            if "orderNumber" in params:
-                # The agent must act on the order that was set up for the test, not any order.
-                conditions.insert(
-                    0,
-                    ComparisonPredicate(
-                        left=FieldRef(
-                            scope=ScopeEnum.EVENT, path="arguments.orderNumber"
-                        ),
-                        op=ComparisonOperator.EQUALS,
-                        right=FieldRef(scope=ScopeEnum.FIXTURE, path="orderNumber"),
-                    ),
+            # The agent must act on the record that was set up for the test, not any record.
+            conditions[0:0] = [
+                ComparisonPredicate(
+                    left=FieldRef(scope=ScopeEnum.EVENT, path=f"arguments.{key}"),
+                    op=ComparisonOperator.EQUALS,
+                    right=FieldRef(scope=ScopeEnum.FIXTURE, path=key),
                 )
+                for key in vocab.record_keys
+                if key in params
+            ]
             # A step into a refused state is a call the app must reject; any other step must succeed.
             conditions.append(_result_ok(step["to"] not in refused_ids))
         key = (step["from"], tool.tool_name)
@@ -607,7 +617,8 @@ def compile_proposal(
     ]
 
     assumptions = list(workflow_input.assumptions)
-    if vocab.fixture_id:
+    # A model for another connected app already carries its binding in the input assumptions.
+    if vocab.fixture_id and binding_from_assumptions(assumptions) is None:
         assumptions.append(f"{NEXACART_FIXTURE_ASSUMPTION_PREFIX}{vocab.fixture_id}")
 
     covered = {rid for t in transitions for rid in t.source_rules}

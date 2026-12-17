@@ -29,6 +29,7 @@ from app.components.c2_state_aware_workflow.examples.nexacart_workflows import (
     NEXACART_WORKFLOWS,
 )
 from app.components.c2_state_aware_workflow.integrations.nexacart_builder import (
+    application_for_definition,
     workflow_for_definition,
 )
 from app.components.c2_state_aware_workflow.integrations.nexacart_live import (
@@ -54,8 +55,14 @@ ERROR = "ERROR"
 CANCELLED = "CANCELLED"
 
 
-def list_reference_workflows(db: Session, project_id: str) -> list[dict[str, Any]]:
-    """NexaCart reference workflows with their import, approval and suite status in the project."""
+def list_reference_workflows(
+    db: Session, project_id: str, app_name: str = "NexaCart"
+) -> list[dict[str, Any]]:
+    """Workflows that can run live on ``app_name``, with their import, approval and suite status.
+
+    For NexaCart these are the reference workflows plus the models built from English rules; for
+    any other connected application only the models built for it.
+    """
     repo = C2ModelRepository(db)
     rows = []
     # Models drafted from English rules on NexaCart test data can run live too.
@@ -69,9 +76,10 @@ def list_reference_workflows(db: Session, project_id: str) -> list[dict[str, Any
         if definition.model_id in NEXACART_WORKFLOWS:
             continue
         bound = workflow_for_definition(definition)
-        if bound is not None:
+        if bound is not None and application_for_definition(definition) == app_name:
             built.append(bound)
-    for workflow in [*NEXACART_WORKFLOWS.values(), *built]:
+    references = NEXACART_WORKFLOWS.values() if app_name == "NexaCart" else ()
+    for workflow in [*references, *built]:
         model = workflow.builder(project_id)
         record = repo.get_model(project_id, model.model_id, model.version)
         suites = (
@@ -156,8 +164,9 @@ def start_live_execution(
     user_id: str | None,
     capabilities: dict[str, Any] | None,
     base_url: str | None,
+    app_name: str = "NexaCart",
 ) -> C2LiveExecution:
-    """Persist a RUNNING execution record before any NexaCart activity."""
+    """Persist a RUNNING execution record before any activity on the application."""
     model_record = C2ModelRepository(db).get_model(
         project_id, suite.model_id, suite.model_version
     )
@@ -172,13 +181,13 @@ def start_live_execution(
         suite_id=suite.suite_id,
         model_id=suite.model_id,
         model_version=suite.model_version,
-        target="NEXACART",
+        target=app_name.upper()[:32],
         status=RUNNING,
         planned_test_ids=list(test_ids),
         case_results=[],
         summary={},
         configuration_snapshot={
-            "target": "NexaCart QA harness",
+            "target": f"{app_name} QA harness",
             "base_url": base_url,
             "harness_version": (capabilities or {}).get("harnessVersion"),
             "agent": (capabilities or {}).get("agent"),
@@ -341,7 +350,7 @@ def run_live_execution_job(
         )
         if not_ready:
             record.status = ERROR
-            record.halt_reason = "Live NexaCart execution BLOCKED: " + " | ".join(
+            record.halt_reason = f"Live {runner.app_name} execution BLOCKED: " + " | ".join(
                 not_ready
             )
             record.completed_at = datetime.now(UTC)

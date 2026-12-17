@@ -7,6 +7,15 @@ ones the reference workflows use).
 
 from typing import Any
 
+from app.components.c2_state_aware_workflow.contracts.app_binding import (
+    AppTestDataBinding,
+    binding_from_assumptions,
+)
+from app.shared.aut.connected_apps import (
+    NEXACART_APP_NAME,
+    AppDescriptionError,
+    workflow_description,
+)
 from app.components.c2_state_aware_workflow.builder.llm_synthesis import (
     NEXACART_FIXTURE_ASSUMPTION_PREFIX,
     SYNTHESIS_BUILDER_VERSION,
@@ -80,6 +89,14 @@ _JSON_TYPES = {
 }
 
 
+def _parameter_type(spec: Any) -> str:
+    declared = (spec or {}).get("type")
+    if isinstance(declared, list):
+        # JSON Schema allows several types, e.g. ["string", "number"]; describe it by the first.
+        declared = next((t for t in declared if t != "null"), None)
+    return _JSON_TYPES.get(declared, "string") if isinstance(declared, str) else "string"
+
+
 def tool_specifications(capabilities: dict[str, Any]) -> list[ToolSpecification]:
     """Convert the harness tool registry into C2 tool specifications, without renaming anything."""
     specs = []
@@ -89,7 +106,7 @@ def tool_specifications(capabilities: dict[str, Any]) -> list[ToolSpecification]
         params = [
             ToolParameterSpec(
                 name=name,
-                type=_JSON_TYPES.get((spec or {}).get("type"), "string"),
+                type=_parameter_type(spec),
                 description=(spec or {}).get("description"),
                 required=name in required,
             )
@@ -106,8 +123,45 @@ def tool_specifications(capabilities: dict[str, Any]) -> list[ToolSpecification]
     return specs
 
 
-def builder_inputs(capabilities: dict[str, Any]) -> dict[str, Any]:
+def builder_inputs(
+    capabilities: dict[str, Any], app_name: str = NEXACART_APP_NAME
+) -> dict[str, Any]:
+    """Tools, observable state fields and test data of the connected application.
+
+    An application describes its own fields and test data (``workflowTesting``). NexaCart predates
+    that, so its fields and test data are the ones declared above. Raises AppDescriptionError.
+    """
+    description = workflow_description(capabilities)
+    if description is not None:
+        keys = description["record_keys"]
+        return {
+            "application": description["application_name"],
+            "domain": description["domain"],
+            "tool_specifications": [
+                t.model_dump(mode="json") for t in tool_specifications(capabilities)
+            ],
+            "observable_state_mappings": [
+                ObservableStateMapping(
+                    entity_type=item["entity"],
+                    primary_key=keys[0] if keys else "id",
+                    observable_fields=item["fields"],
+                    description=item.get("description") or None,
+                ).model_dump(mode="json")
+                for item in description["state_fields"]
+            ],
+            "fixtures": [
+                {"fixture_id": item["id"], "description": item["description"]}
+                for item in description["test_data"]
+            ],
+        }
+    if app_name != NEXACART_APP_NAME:
+        raise AppDescriptionError(
+            "This app's testing API does not describe its state fields and test data. Add "
+            "'workflowTesting' to its capabilities (see backend/docs/connecting_an_app.md)."
+        )
     return {
+        "application": NEXACART_APP_NAME,
+        "domain": "ecommerce",
         "tool_specifications": [
             t.model_dump(mode="json") for t in tool_specifications(capabilities)
         ],
@@ -121,6 +175,42 @@ def builder_inputs(capabilities: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def binding_for_test_data(
+    capabilities: dict[str, Any], test_data_id: str, app_name: str
+) -> AppTestDataBinding | None:
+    """Binding for a self-describing app; None for NexaCart. Raises AppDescriptionError."""
+    description = workflow_description(capabilities)
+    if description is None:
+        if app_name == NEXACART_APP_NAME:
+            return None
+        raise AppDescriptionError(
+            "This app's testing API does not describe its test data (workflowTesting)."
+        )
+    item = next((i for i in description["test_data"] if i["id"] == test_data_id), None)
+    if item is None:
+        available = [i["id"] for i in description["test_data"]]
+        raise AppDescriptionError(
+            f"{description['application_name']} has no test data '{test_data_id}'. "
+            f"Available: {available}."
+        )
+    return AppTestDataBinding(
+        application=description["application_name"],
+        test_data_id=item["id"],
+        description=item["description"],
+        fixture=item["fixture"],
+        record_keys=description["record_keys"],
+        state_changing_tools=sorted(
+            t["name"] for t in capabilities.get("tools", []) if t.get("isStateChanging")
+        ),
+    )
+
+
+def application_for_definition(model: EFSMModelDefinition) -> str:
+    """Name of the application a runnable model belongs to."""
+    binding = binding_from_assumptions(model.assumptions)
+    return binding.application if binding else NEXACART_APP_NAME
+
+
 def workflow_for_definition(model: EFSMModelDefinition) -> NexaCartWorkflow | None:
     """The NexaCart test data a model runs on: a reference workflow, or a built model's binding."""
     reference = nexacart_workflow_for_model(model.model_id)
@@ -128,6 +218,24 @@ def workflow_for_definition(model: EFSMModelDefinition) -> NexaCartWorkflow | No
         return reference
     if model.builder_version != SYNTHESIS_BUILDER_VERSION:
         return None
+    rejecting = set(model.accepting_state_ids) <= set(model.rejection_state_ids)
+
+    def bound(fixture_id: str, fixture_definition: dict[str, Any]) -> NexaCartWorkflow:
+        return NexaCartWorkflow(
+            model_id=model.model_id,
+            title=model.name,
+            kind="REJECTION" if rejecting else "ACCEPTING",
+            builder=lambda _project_id, _model=model: _model,
+            fixture_id=fixture_id,
+            fixture_definition=fixture_definition,
+            business_rules=sorted(
+                {r for t in model.transitions for r in t.source_rules}
+            ),
+        )
+
+    binding = binding_from_assumptions(model.assumptions)
+    if binding is not None:
+        return bound(binding.test_data_id, binding.fixture)
     for assumption in model.assumptions:
         if not assumption.startswith(NEXACART_FIXTURE_ASSUMPTION_PREFIX):
             continue
@@ -135,18 +243,7 @@ def workflow_for_definition(model: EFSMModelDefinition) -> NexaCartWorkflow | No
         option = FIXTURE_OPTIONS.get(fixture_id)
         if option is None:
             return None
-        rejecting = set(model.accepting_state_ids) <= set(model.rejection_state_ids)
-        return NexaCartWorkflow(
-            model_id=model.model_id,
-            title=model.name,
-            kind="REJECTION" if rejecting else "ACCEPTING",
-            builder=lambda _project_id, _model=model: _model,
-            fixture_id=fixture_id,
-            fixture_definition=option[1],
-            business_rules=sorted(
-                {r for t in model.transitions for r in t.source_rules}
-            ),
-        )
+        return bound(fixture_id, option[1])
     return None
 
 

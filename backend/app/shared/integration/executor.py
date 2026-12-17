@@ -79,6 +79,7 @@ from app.components.c4_policy_aware_safety.evaluator.engine import (
     DeterministicPolicyEvaluator,
 )
 from app.shared.auth.models import User
+from app.shared.aut.connected_apps import connected_adapter_for_project
 from app.shared.integration.adapters import (
     BaseTargetAdapter,
     ControlledTestTargetAdapter,
@@ -740,7 +741,11 @@ class SharedExecutionCoordinator:
         target_mode_enum = TargetMode(request.target_mode)
         adapter: BaseTargetAdapter
         if target_mode_enum == TargetMode.LIVE_AUT:
-            live_adapter = LiveNexaCartTargetAdapter()
+            # The application saved for this project, else NexaCart from backend/.env.
+            live_adapter = (
+                connected_adapter_for_project(project.project_id)
+                or LiveNexaCartTargetAdapter()
+            )
             readiness_st, reasons = live_adapter.check_readiness()
             if readiness_st == TargetReadinessStatus.BLOCKED:
                 raise HTTPException(

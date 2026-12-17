@@ -83,6 +83,9 @@ export const C2LiveNexaCartPanel = ({
   const [expanded, setExpanded] = useState(null);
   const pollRef = useRef(null);
 
+  const appName = readiness?.application || 'the connected app';
+  const isNexaCart = !readiness?.application || readiness.application === 'NexaCart';
+
   const workflowIds = useMemo(() => new Set(workflows.map((w) => w.model_id)), [workflows]);
   const liveSuites = useMemo(
     () => (suites || []).filter((s) => workflowIds.has(s.model_id)),
@@ -96,7 +99,7 @@ export const C2LiveNexaCartPanel = ({
     try {
       setReadiness(await c2Api.getLiveReadiness(projectId));
     } catch (err) {
-      setReadinessError(err.message || 'Failed to check NexaCart readiness.');
+      setReadinessError(err.message || 'Failed to check whether the app is ready.');
     } finally {
       setIsChecking(false);
     }
@@ -108,7 +111,7 @@ export const C2LiveNexaCartPanel = ({
     try {
       setWorkflows((await c2Api.listLiveWorkflows(projectId)) || []);
     } catch (err) {
-      setWorkflowsError(err.message || 'Failed to load NexaCart reference workflows.');
+      setWorkflowsError(err.message || 'Failed to load the workflows.');
     }
   }, [projectId]);
 
@@ -250,17 +253,17 @@ export const C2LiveNexaCartPanel = ({
     : null;
 
   return (
-    <div className="space-y-5" aria-label="Live NexaCart workflow testing">
+    <div className="space-y-5" aria-label="Live workflow testing">
       {/* Readiness */}
       <section className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-start gap-2.5">
             <Server className="w-5 h-5 text-indigo-600 dark:text-indigo-400 mt-0.5" />
             <div>
-              <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">Live NexaCart target</h3>
+              <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">Live target: {appName}</h3>
               <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                Generated workflow tests are executed by NexaCart&apos;s own LLM agent through the external QA
-                harness. Only the task text is sent to the agent; reference paths stay in the QA framework.
+                Generated workflow tests are executed by the app&apos;s own LLM agent through its testing API.
+                Only the task text is sent to the agent; reference paths stay in the QA framework.
               </p>
             </div>
           </div>
@@ -304,10 +307,12 @@ export const C2LiveNexaCartPanel = ({
       <section className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
         <div className="flex items-center gap-2">
           <GitBranch className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
-          <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">NexaCart reference workflows</h3>
+          <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+            {isNexaCart ? 'NexaCart workflows' : `Workflows for ${appName}`}
+          </h3>
         </div>
         <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-          1. Import a reference EFSM (DRAFT) · 2. Validate and approve it on{' '}
+          1. {isNexaCart ? 'Import a reference EFSM or build one from English rules' : 'Build a model from English rules'} · 2. Validate and approve it on{' '}
           <button type="button" className="text-indigo-600 hover:underline" onClick={onOpenModels}>
             Workflow Models
           </button>{' '}
@@ -390,7 +395,7 @@ export const C2LiveNexaCartPanel = ({
               }}
               className="mt-1 min-w-[22rem] px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs"
             >
-              <option value="">Select a suite generated from a NexaCart workflow…</option>
+              <option value="">Select a suite generated from one of these workflows…</option>
               {liveSuites.map((s) => (
                 <option key={s.suite_id} value={s.suite_id}>
                   {s.model_id}@{s.model_version} · {s.total_cases} cases · {s.suite_id}
@@ -423,7 +428,7 @@ export const C2LiveNexaCartPanel = ({
         </div>
         {liveSuites.length === 0 && (
           <p className="mt-2 text-xs text-slate-500">
-            No suite yet. Approve an imported NexaCart workflow and generate a suite from it first.
+            No suite yet. Approve a workflow model for this app and generate a suite from it first.
           </p>
         )}
         {casesError && <p className="mt-2 text-xs text-rose-600">{casesError}</p>}
@@ -451,7 +456,7 @@ export const C2LiveNexaCartPanel = ({
           </div>
         )}
         <p className="mt-2 text-[11px] text-slate-500 dark:text-slate-400">
-          Each live case is one NexaCart agent run on a fresh fixture (about 1–2 minutes with local Ollama).
+          Each live case is one agent run on {appName} on a fresh fixture (about 1–2 minutes with local Ollama).
           Mutants are controlled faults applied to their parent case&apos;s real trace to measure whether the
           oracle detects them; they are not agent failures.
         </p>
@@ -594,7 +599,7 @@ export const C2LiveNexaCartPanel = ({
                   <tr>
                     <td colSpan={5} className="py-3 text-xs text-indigo-600">
                       <span className="inline-flex items-center gap-1.5">
-                        <RotateCw className="w-3.5 h-3.5 animate-spin" /> NexaCart agent is running the next case…
+                        <RotateCw className="w-3.5 h-3.5 animate-spin" /> The agent is running the next case…
                       </span>
                     </td>
                   </tr>

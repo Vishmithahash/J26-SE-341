@@ -232,6 +232,29 @@ def test_tools_are_read_from_harness_capabilities():
     }
 
 
+@pytest.mark.parametrize(
+    "declared, expected",
+    [
+        (["string", "number"], "string"),
+        (["null", "integer"], "integer"),
+        (["null"], "string"),
+        (None, "string"),
+    ],
+)
+def test_a_parameter_with_several_json_types_can_be_read(declared, expected):
+    # NexaCart declares some parameters with a list of types.
+    capabilities = {
+        "tools": [
+            {
+                "name": "refund_order",
+                "isStateChanging": True,
+                "parameters": {"properties": {"amount": {"type": declared}}},
+            }
+        ]
+    }
+    assert tool_specifications(capabilities)[0].parameters[0].type == expected
+
+
 def test_prompt_contains_rules_tools_and_state_fields():
     system, user = build_prompts(_input())
     assert "Only refund an order if it is cancelled and paid." in user

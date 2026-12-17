@@ -31,7 +31,10 @@ class NexaCartHarnessClient:
         admin_password: str,
         agent_run_timeout_seconds: float = 400.0,
         http_client: httpx.Client | None = None,
+        app_name: str = "NexaCart",
     ):
+        # The same testing API is served by any connected application; the name is for messages.
+        self.app_name = app_name
         self.base_url = base_url.rstrip("/")
         self._admin_email = admin_email
         self._admin_password = admin_password
@@ -47,18 +50,20 @@ class NexaCartHarnessClient:
         if not self._admin_email or not self._admin_password:
             reasons.append(
                 "NEXACART_QA_ADMIN_EMAIL / NEXACART_QA_ADMIN_PASSWORD are not configured."
+                if self.app_name == "NexaCart"
+                else f"No QA admin login is saved for {self.app_name}."
             )
             return False, reasons
         try:
             health = self._http.get(f"{self.base_url}/health")
             if health.status_code != 200:
-                reasons.append(f"NexaCart health returned HTTP {health.status_code}.")
+                reasons.append(f"{self.app_name} health returned HTTP {health.status_code}.")
                 return False, reasons
             self.get_capabilities()
         except NexaCartHarnessError as err:
             reasons.append(str(err))
         except httpx.HTTPError as err:
-            reasons.append(f"NexaCart at {self.base_url} is unreachable: {err}")
+            reasons.append(f"{self.app_name} at {self.base_url} is unreachable: {err}")
         return not reasons, reasons
 
     # -- harness operations ------------------------------------------------
@@ -105,16 +110,16 @@ class NexaCartHarnessClient:
                 json={"email": self._admin_email, "password": self._admin_password},
             )
         except httpx.HTTPError as err:
-            raise NexaCartHarnessError(f"NexaCart login request failed: {err}") from err
+            raise NexaCartHarnessError(f"{self.app_name} login request failed: {err}") from err
         if res.status_code not in (200, 201):
             raise NexaCartHarnessError(
-                f"NexaCart QA admin login failed with HTTP {res.status_code}.",
+                f"{self.app_name} QA admin login failed with HTTP {res.status_code}.",
                 res.status_code,
             )
         token = (res.json() or {}).get("accessToken")
         if not token:
             raise NexaCartHarnessError(
-                "NexaCart login response did not contain accessToken."
+                f"{self.app_name} login response did not contain accessToken."
             )
         return token
 
@@ -138,7 +143,7 @@ class NexaCartHarnessClient:
                 )
             except httpx.HTTPError as err:
                 raise NexaCartHarnessError(
-                    f"NexaCart harness request {method} {path} failed: {err}"
+                    f"{self.app_name} harness request {method} {path} failed: {err}"
                 ) from err
             if res.status_code == 401 and attempt == 0:
                 # Access tokens are short-lived; log in again once.
@@ -154,12 +159,12 @@ class NexaCartHarnessClient:
                 except ValueError:
                     pass
                 raise NexaCartHarnessError(
-                    f"NexaCart harness {method} {path} returned HTTP {res.status_code}.{detail}",
+                    f"{self.app_name} harness {method} {path} returned HTTP {res.status_code}.{detail}",
                     res.status_code,
                 )
             return res.json()
         raise NexaCartHarnessError(
-            f"NexaCart harness {method} {path} was not authorized.", 401
+            f"{self.app_name} harness {method} {path} was not authorized.", 401
         )
 
 

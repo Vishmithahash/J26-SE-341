@@ -467,7 +467,7 @@ export const StateAwareWorkflowPage = () => {
           }`}
         >
           <Server className="w-4 h-4" />
-          <span>Live NexaCart Runs</span>
+          <span>Live App Runs</span>
         </button>
 
         <button

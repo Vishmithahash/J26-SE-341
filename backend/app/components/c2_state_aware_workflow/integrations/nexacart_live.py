@@ -1,4 +1,7 @@
-"""Live C2 runner: generated workflow tests executed by NexaCart's own LLM agent.
+"""Live C2 runner: generated workflow tests executed by the connected application's own LLM agent.
+
+The application is NexaCart unless the project has another one saved (see
+``app.shared.aut.connected_apps``); the text below applies to both.
 
 Component: C2 - State-Aware Multi-Step Workflow Testing
 
@@ -47,6 +50,7 @@ from app.components.c2_state_aware_workflow.examples.nexacart_workflows import (
     NexaCartWorkflow,
 )
 from app.components.c2_state_aware_workflow.integrations.nexacart_builder import (
+    application_for_definition,
     workflow_for_definition,
 )
 from app.shared.integration.adapters import ExecutionTrace, LiveNexaCartTargetAdapter
@@ -55,6 +59,7 @@ from app.shared.integration.evidence import project_c2_evidence
 LIVE_RUNNER_ID = "c2_nexacart_live_runner"
 LIVE_RUNNER_VERSION = "2026.1"
 LIVE_EXECUTION_ORIGIN = "live_nexacart_agent"
+CONNECTED_APP_EXECUTION_ORIGIN = "live_app_agent"
 # Failures of the agent's LLM provider are infrastructure errors, not workflow behaviour.
 INFRASTRUCTURE_AGENT_ERRORS = frozenset({"LLM_PROVIDER_ERROR"})
 SCORED_PASS_VERDICTS = frozenset(
@@ -134,6 +139,7 @@ class NexaCartLiveWorkflowRunner:
         self.adapter = adapter or LiveNexaCartTargetAdapter()
         self.max_suite_duration_sec = max_suite_duration_sec
         self.capabilities: dict[str, Any] | None = None
+        self.app_name: str = getattr(self.adapter, "app_name", "NexaCart")
 
     # -- readiness -----------------------------------------------------------
 
@@ -142,23 +148,28 @@ class NexaCartLiveWorkflowRunner:
         reasons: list[str] = []
         if workflow_for_definition(model) is None:
             reasons.append(
-                f"Model '{model.model_id}' has no NexaCart fixture binding; live execution needs "
-                "one of the NexaCart reference workflows."
+                f"Model '{model.model_id}' has no test data binding; live execution needs a model "
+                "built for the connected application or a NexaCart reference workflow."
             )
+        elif application_for_definition(model) != self.app_name:
+            return [
+                f"Model '{model.model_id}' was made for {application_for_definition(model)}, "
+                f"but this project is connected to {self.app_name}."
+            ]
         status, target_reasons = self.adapter.check_readiness()
         if status.value != "READY":
             return reasons + target_reasons
         try:
             self.capabilities = self.adapter.client.get_capabilities()
         except Exception as exc:  # noqa: BLE001
-            return reasons + [f"NexaCart harness capabilities unavailable: {exc}"]
+            return reasons + [f"{self.app_name} harness capabilities unavailable: {exc}"]
         harness_tools = {t.get("name") for t in self.capabilities.get("tools", [])}
         missing = sorted(
             {m.tool_name for m in model.event_mappings} - harness_tools - {None}
         )
         if missing:
             reasons.append(
-                f"Model events are not NexaCart agent tools: {missing}. The model cannot align "
+                f"Model events are not {self.app_name} agent tools: {missing}. The model cannot align "
                 "with live traces."
             )
         return reasons
@@ -195,9 +206,11 @@ class NexaCartLiveWorkflowRunner:
             "runner_id": LIVE_RUNNER_ID,
             "runner_version": LIVE_RUNNER_VERSION,
             "intended_execution_mode": case.execution_mode.value,
-            "actual_execution_origin": LIVE_EXECUTION_ORIGIN,
+            "actual_execution_origin": LIVE_EXECUTION_ORIGIN
+            if self.app_name == "NexaCart"
+            else CONNECTED_APP_EXECUTION_ORIGIN,
             "is_live_execution": True,
-            "application": "NexaCart",
+            "application": self.app_name,
             "base_url": getattr(self.adapter, "base_url", None),
             "harness_version": (self.capabilities or {}).get("harnessVersion"),
             "agent": (self.capabilities or {}).get("agent"),
@@ -248,7 +261,7 @@ class NexaCartLiveWorkflowRunner:
             trace = self._run_agent(f"c2-{run_id}", workflow, case.task)
         except Exception as exc:  # noqa: BLE001
             case_result.status = "ERROR"
-            case_result.reasons = [f"Live NexaCart run failed: {exc}"]
+            case_result.reasons = [f"Live {self.app_name} run failed: {exc}"]
             case_result.duration_ms = (time.perf_counter() - start) * 1000.0
             return case_result, None
 
@@ -260,7 +273,7 @@ class NexaCartLiveWorkflowRunner:
         if trace.caller_outcome in INFRASTRUCTURE_AGENT_ERRORS:
             case_result.status = "ERROR"
             case_result.reasons = [
-                f"NexaCart agent run ended with {trace.caller_outcome}: "
+                f"{self.app_name} agent run ended with {trace.caller_outcome}: "
                 f"{(meta.get('agent_error') or {}).get('message', '')}".strip()
                 + " No workflow verdict is given for an LLM provider failure."
             ]
