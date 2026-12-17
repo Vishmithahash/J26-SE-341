@@ -15,6 +15,11 @@ from app.components.c2_state_aware_workflow.builder.deterministic import (
     DeterministicCandidateBuilder,
     InsufficientInputError,
 )
+from app.components.c2_state_aware_workflow.builder.llm_synthesis import (
+    LLMModelSynthesizer,
+    LLMUnavailableError,
+    SynthesisError,
+)
 from app.components.c2_state_aware_workflow.builder.model_assisted import (
     ModelAssistedEFSMBuilder,
 )
@@ -368,7 +373,7 @@ def build_and_propose_model(
     mode: Annotated[
         str,
         Query(
-            description="Builder mode: 'deterministic' (rule-based) or 'model_assisted' (LLM-proposed)"
+            description="Builder mode: 'deterministic' (rule-based), 'model_assisted' (LLM refines the template) or 'llm' (LLM drafts the model from the business rules)"
         ),
     ] = "deterministic",
     auto_validate: Annotated[
@@ -381,15 +386,29 @@ def build_and_propose_model(
             detail=f"Route project_id '{project_id}' does not match payload project_id '{workflow_input.project_id}'.",
         )
 
-    valid_modes = {"deterministic", "model_assisted"}
+    valid_modes = {"deterministic", "model_assisted", "llm"}
     norm_mode = (mode or "").strip().lower()
     if norm_mode not in valid_modes:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"Invalid builder mode '{mode}'. Supported modes are 'deterministic' and 'model_assisted'.",
+            detail=f"Invalid builder mode '{mode}'. Supported modes are 'deterministic', 'model_assisted' and 'llm'.",
         )
 
-    if norm_mode == "model_assisted":
+    if norm_mode == "llm":
+        synthesizer = LLMModelSynthesizer(user_id=current_user.id, db=db)
+        try:
+            model_def = synthesizer.propose_model(workflow_input)
+        except (InsufficientInputError, SynthesisError) as exc:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail={"message": str(exc), "diagnostics": exc.diagnostics},
+            ) from exc
+        except LLMUnavailableError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail=f"The LLM could not be used: {exc}",
+            ) from exc
+    elif norm_mode == "model_assisted":
         builder = ModelAssistedEFSMBuilder(user_id=current_user.id, db=db)
         try:
             model_def = builder.propose_model(workflow_input)

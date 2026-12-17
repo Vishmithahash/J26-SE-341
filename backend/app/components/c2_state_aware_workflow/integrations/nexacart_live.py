@@ -45,7 +45,9 @@ from app.components.c2_state_aware_workflow.evaluator.service import (
 )
 from app.components.c2_state_aware_workflow.examples.nexacart_workflows import (
     NexaCartWorkflow,
-    nexacart_workflow_for_model,
+)
+from app.components.c2_state_aware_workflow.integrations.nexacart_builder import (
+    workflow_for_definition,
 )
 from app.shared.integration.adapters import ExecutionTrace, LiveNexaCartTargetAdapter
 from app.shared.integration.evidence import project_c2_evidence
@@ -138,7 +140,7 @@ class NexaCartLiveWorkflowRunner:
     def check_readiness(self, model: EFSMModelDefinition) -> list[str]:
         """Reasons the model's workflow cannot run live (empty when ready). Creates no data."""
         reasons: list[str] = []
-        if nexacart_workflow_for_model(model.model_id) is None:
+        if workflow_for_definition(model) is None:
             reasons.append(
                 f"Model '{model.model_id}' has no NexaCart fixture binding; live execution needs "
                 "one of the NexaCart reference workflows."
@@ -418,7 +420,7 @@ class NexaCartLiveWorkflowRunner:
         is_cancelled: Callable[[], bool] | None = None,
     ) -> tuple[list[LiveC2CaseResult], str | None]:
         """Run live cases first, then mutants on their parents' live evidence."""
-        workflow = nexacart_workflow_for_model(model.model_id)
+        workflow = workflow_for_definition(model)
         started = time.perf_counter()
         lookup = all_cases or {c.test_id: c for c in cases}
         results: list[LiveC2CaseResult] = []

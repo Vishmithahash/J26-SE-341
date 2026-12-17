@@ -14,6 +14,9 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.components.c2_state_aware_workflow.contracts.efsm_model import (
+    EFSMModelDefinition,
+)
 from app.components.c2_state_aware_workflow.examples.nexacart_workflows import (
     NEXACART_WORKFLOWS,
 )
@@ -23,6 +26,10 @@ from app.components.c2_state_aware_workflow.integrations.live_execution import (
     list_reference_workflows,
     run_live_execution_job,
     start_live_execution,
+)
+from app.components.c2_state_aware_workflow.integrations.nexacart_builder import (
+    builder_inputs,
+    workflow_for_definition,
 )
 from app.components.c2_state_aware_workflow.integrations.nexacart_live import (
     NexaCartLiveWorkflowRunner,
@@ -92,6 +99,21 @@ def live_readiness(
     }
 
 
+@router.get("/builder-inputs", summary="Read NexaCart's tools for the model builder")
+def live_builder_inputs(
+    project_id: str,
+    target: Annotated[LiveNexaCartTargetAdapter, Depends(get_c2_live_target)],
+) -> dict[str, Any]:
+    """Tools read from the running NexaCart, plus the state fields and test data it supports."""
+    ready, reasons, capabilities = _target_capabilities(target)
+    if not ready:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Could not read NexaCart: " + " | ".join(reasons),
+        )
+    return builder_inputs(capabilities)
+
+
 @router.get("/workflows", summary="List NexaCart Reference Workflows")
 def reference_workflows(
     project_id: str, db: Annotated[Session, Depends(get_db)]
@@ -139,7 +161,13 @@ def start_execution(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"Test suite '{request.suite_id}' not found for project '{project_id}'.",
         )
-    if suite.model_id not in NEXACART_WORKFLOWS:
+    model_record = repo.get_model(project_id, suite.model_id, suite.model_version)
+    bound = (
+        workflow_for_definition(EFSMModelDefinition(**model_record.definition))
+        if model_record
+        else None
+    )
+    if suite.model_id not in NEXACART_WORKFLOWS and bound is None:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=(

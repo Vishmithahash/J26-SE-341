@@ -28,6 +28,9 @@ from app.components.c2_state_aware_workflow.contracts.test_definition import (
 from app.components.c2_state_aware_workflow.examples.nexacart_workflows import (
     NEXACART_WORKFLOWS,
 )
+from app.components.c2_state_aware_workflow.integrations.nexacart_builder import (
+    workflow_for_definition,
+)
 from app.components.c2_state_aware_workflow.integrations.nexacart_live import (
     SCORED_PASS_VERDICTS,
     LiveC2CaseResult,
@@ -36,6 +39,7 @@ from app.components.c2_state_aware_workflow.integrations.nexacart_live import (
 from app.components.c2_state_aware_workflow.persistence.models import (
     C2LiveExecution,
     C2TestSuite,
+    C2WorkflowModel,
 )
 from app.components.c2_state_aware_workflow.persistence.repository import (
     C2ModelRepository,
@@ -54,7 +58,20 @@ def list_reference_workflows(db: Session, project_id: str) -> list[dict[str, Any
     """NexaCart reference workflows with their import, approval and suite status in the project."""
     repo = C2ModelRepository(db)
     rows = []
-    for workflow in NEXACART_WORKFLOWS.values():
+    # Models drafted from English rules on NexaCart test data can run live too.
+    built = []
+    for record in (
+        db.execute(select(C2WorkflowModel).where(C2WorkflowModel.project_id == project_id))
+        .scalars()
+        .all()
+    ):
+        definition = EFSMModelDefinition(**record.definition)
+        if definition.model_id in NEXACART_WORKFLOWS:
+            continue
+        bound = workflow_for_definition(definition)
+        if bound is not None:
+            built.append(bound)
+    for workflow in [*NEXACART_WORKFLOWS.values(), *built]:
         model = workflow.builder(project_id)
         record = repo.get_model(project_id, model.model_id, model.version)
         suites = (
@@ -141,7 +158,14 @@ def start_live_execution(
     base_url: str | None,
 ) -> C2LiveExecution:
     """Persist a RUNNING execution record before any NexaCart activity."""
-    workflow = NEXACART_WORKFLOWS.get(suite.model_id)
+    model_record = C2ModelRepository(db).get_model(
+        project_id, suite.model_id, suite.model_version
+    )
+    workflow = (
+        workflow_for_definition(EFSMModelDefinition(**model_record.definition))
+        if model_record
+        else NEXACART_WORKFLOWS.get(suite.model_id)
+    )
     record = C2LiveExecution(
         execution_id=f"c2x-{uuid.uuid4().hex[:12]}",
         project_id=project_id,

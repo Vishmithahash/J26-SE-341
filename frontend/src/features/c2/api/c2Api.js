@@ -687,6 +687,17 @@ export const c2Api = {
   },
 
   /**
+   * Tools read from the running NexaCart, plus the state fields and test data the builder can use.
+   * GET /api/v1/c2/projects/{project_id}/live/nexacart/builder-inputs
+   */
+  async getLiveBuilderInputs(projectId) {
+    if (!projectId) throw new Error('projectId is required to read the NexaCart tools');
+    return request(`${C2_BASE_PATH}/projects/${encodeURIComponent(projectId)}/live/nexacart/builder-inputs`, {
+      method: 'GET',
+    });
+  },
+
+  /**
    * NexaCart reference workflows with their import, approval and suite status.
    * GET /api/v1/c2/projects/{project_id}/live/nexacart/workflows
    */

@@ -11,6 +11,7 @@ import {
   RotateCcw,
 } from 'lucide-react';
 import { getRefundWorkflowInputTemplate } from '../templates/refundWorkflowTemplate';
+import { EnglishRulesModelForm } from './EnglishRulesModelForm';
 
 const DOMAIN_OPTIONS = [
   { value: 'ecommerce', label: 'E-Commerce' },
@@ -36,7 +37,7 @@ export const ModelPreparationForm = ({
   isSubmitting = false,
   onCancel,
 }) => {
-  const [activeTab, setActiveTab] = useState('candidate'); // 'candidate' | 'direct'
+  const [activeTab, setActiveTab] = useState('english'); // 'english' | 'candidate' | 'direct'
   const [jsonMode, setJsonMode] = useState(false);
 
   // WorkflowInput form state
@@ -261,11 +262,12 @@ export const ModelPreparationForm = ({
             </h2>
           </div>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-            Construct formal EFSM models via backend deterministic synthesis or direct draft authoring.
+            Draft an EFSM model from rules in English, from a structured input, or from your own JSON.
           </p>
         </div>
 
         <div className="flex items-center gap-2 flex-wrap">
+          {activeTab === 'candidate' && (
           <button
             type="button"
             onClick={handleLoadTemplate}
@@ -274,6 +276,7 @@ export const ModelPreparationForm = ({
             <RotateCcw className="w-3.5 h-3.5" />
             Load Reference Template (E-Commerce Refund)
           </button>
+          )}
           {onCancel && (
             <button
               type="button"
@@ -287,7 +290,23 @@ export const ModelPreparationForm = ({
       </div>
 
       {/* Mode Selector Tabs */}
-      <div className="flex items-center border-b border-slate-200 dark:border-slate-800 px-6 gap-6 bg-white dark:bg-[#131A26]">
+      <div className="flex items-center flex-wrap border-b border-slate-200 dark:border-slate-800 px-6 gap-x-6 bg-white dark:bg-[#131A26]">
+        <button
+          type="button"
+          onClick={() => {
+            setActiveTab('english');
+            setFormError('');
+            setDiagnosticsList([]);
+          }}
+          className={`py-3 text-xs font-semibold border-b-2 flex items-center gap-2 transition-colors ${
+            activeTab === 'english'
+              ? 'border-indigo-600 text-indigo-600 dark:border-indigo-400 dark:text-indigo-400'
+              : 'border-transparent text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200'
+          }`}
+        >
+          <Sparkles className="w-4 h-4" />
+          Describe it in English
+        </button>
         <button
           type="button"
           onClick={() => {
@@ -336,6 +355,14 @@ export const ModelPreparationForm = ({
               </ul>
             )}
           </div>
+        )}
+
+        {activeTab === 'english' && (
+          <EnglishRulesModelForm
+            projectId={projectId}
+            onBuildCandidate={onBuildCandidate}
+            isSubmitting={isSubmitting}
+          />
         )}
 
         {/* Tab 1: Candidate Builder */}
